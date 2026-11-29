@@ -1,66 +1,147 @@
 # job-hunt
 
-Assistente local para buscar vagas, triar contra o seu perfil, gerar currículo sob medida (PDF) e registrar candidaturas. Roda no Claude Code com a sua assinatura, sem chave de API. Construído por cima do [meu-emprego-novo](https://github.com/R238Company/meu-emprego-novo), clonado em `vendor/` sem modificações.
+<p align="center">
+  <img width="100%" src="docs/assets/banner.png" alt="job-hunt banner: find jobs, triage them and tailor a résumé to each one, with the flow /busca, /triagem, /curriculo, /enviei.">
+</p>
 
-> **O envio das candidaturas é sempre manual.** Nada aqui envia currículo, mensagem ou formulário em seu nome.
+![language](https://img.shields.io/badge/language-Python%203-3776AB?style=flat-square&labelColor=1B2632)
+![runtime](https://img.shields.io/badge/runtime-Claude%20Code-2557D6?style=flat-square&labelColor=1B2632)
+![ui](https://img.shields.io/badge/ui-Streamlit-FF4B4B?style=flat-square&labelColor=1B2632)
+[![license](https://img.shields.io/badge/license-MIT-8A6A3F?style=flat-square&labelColor=1B2632)](LICENSE)
 
-> **Sem backup.** Não existe cópia de segurança. `private/` (perfil, vagas, currículos e tracker) é a **única cópia** do que for gerado. Se o disco ou o WSL se perder, os dados vão junto. Copie `private/` por conta própria, quando e para onde quiser.
+**job-hunt is a local assistant that finds job posts, scores them against your own profile and writes a tailored PDF résumé for each one.** It is for people who want help with the search and still send every application themselves.
 
-## Setup do zero
+It runs inside Claude Code with your subscription. No API key is needed.
 
-Pré-requisitos: WSL2/Linux, `python3` e o CLI `claude` (Claude Code).
+<p align="center">
+  <img width="100%" src="docs/assets/hld.png" alt="High-level design: you run slash commands in Claude Code or browse a local Streamlit page, which calls claude -p. Both read and write the private folder on your machine. Claude Code sends profile and job text to the Claude model and searches jobs on LinkedIn and the Rebase API.">
+</p>
 
-1. `make setup`: clona o upstream em `vendor/`, cria o `venv`, instala as dependências (`requirements.txt`), cria `private/` e copia uma única vez seus dados da origem. Nunca sobrescreve o que já existe. Pode ser repetido.
-   - A origem padrão é `/mnt/e/busca-vagas/privado`. Para outra pasta: `JOBHUNT_SOURCE_DIR=/caminho make setup`.
-   - Copia `perfil/profile_truth.md`, `perfil/resume.pdf`, `perfil/vagas_excluidas.md` e `perfil/tracker.csv` (este vira `private/tracker.csv`). O que faltar na origem é pulado, com aviso.
-2. Instale o LaTeX (o assistente nunca roda `sudo`; rode você, com o `!` na frente se estiver dentro do Claude Code):
+*A simplified view. See [Architecture](#architecture) for the decisions behind it.*
 
-   ```
-   sudo apt install -y texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-lang-portuguese lmodern
-   ```
+## Screenshots
 
-   Esta é a lista usada pelo `make doctor`. Ela ainda precisa ser confirmada compilando o exemplo do upstream; se o doctor apontar pacote faltando, ajuste conforme o erro.
-3. `make doctor`: confere `python3`, `claude`, `pdflatex`, `private/`, placeholders nos arquivos de configuração e se o exemplo do upstream compila em PDF. Cada item faltante vem com o comando para corrigir. Termina com "Ambiente pronto." quando está tudo certo.
+These screenshots use fictitious jobs, companies and résumés, created only in a local `private/` folder.
 
-## O que você precisa preencher
+<p align="center">
+  <img width="100%" src="docs/assets/ui-vagas.png" alt="Vagas page: the latest search lists three fictitious job posts, with a form to triage a new one.">
+</p>
 
-`/busca` e `/triagem` **recusam rodar** enquanto estes arquivos tiverem placeholders. Teste com `make check-config`.
+<p align="center">
+  <img width="100%" src="docs/assets/ui-curriculos.png" alt="Currículos page: a generated fictitious résumé listed with its score of 8.5 out of 10.">
+</p>
 
-- **`busca.yaml`** (na raiz, ignorado pelo git): `cp busca.example.yaml busca.yaml` e troque cada valor `EXEMPLO ...`. Campos: `cargos_alvo`, `senioridade`, `regime`, `paises_fuso`, `faixa_salarial_minima`, `stack_desejada`, `deal_breakers`, `idiomas_aceitos` e o opcional `titulos_excluidos` (termos de nível, ex.: Staff, Principal, Lead, Head, Director: a vaga cujo título contém um deles, como palavra inteira e sem diferença de caixa ou acento, é descartada pelo `/busca` antes de ser aberta; "Senior" fica de fora de propósito, para você ainda ver essas vagas; ausente ou vazio, nada muda). Os comentários do modelo explicam cada um.
-- **`private/perfil/vagas_excluidas.md`**: empresas, recrutadores e origens que você quer evitar, com datas reais. Troque "Empresa A", "Recrutadora C", "AAAA-MM-DD" e similares do modelo pelos seus dados.
-- **`private/perfil/profile_truth.md`**: a única fonte de fatos sobre você. Currículos e triagens só afirmam o que está aqui.
+<p align="center">
+  <img width="100%" src="docs/assets/ui-tracker.png" alt="Tracker page: a table of three fictitious applications with date, company, role, source, type and link.">
+</p>
 
-## Fluxo diário
+## Why
 
-Dentro do Claude Code, na pasta do projeto:
+Automate job search, triage and tailored résumés while you keep sending applications by hand. Each job post is checked against a profile you write, the résumé only claims facts from that profile, and nothing is sent on your behalf.
 
-1. **`/busca`**: busca no LinkedIn **pelo navegador** (no WSL2 o `/chrome` não funciona; rode `make navegador` para abrir o Chromium com o perfil dedicado, entre você mesmo no LinkedIn nessa janela, e aprove o MCP `chrome-devtools` do `.mcp.json` na primeira vez) as vagas publicadas desde a última busca. Abre cada uma para conferir a data, se ainda aceita candidaturas, o tipo de candidatura, a modalidade e os requisitos principais. As regras de descarte (inclusive remoto e elegibilidade) estão em `.claude/commands/busca.md`; o que sai aparece em "Descartadas" com o motivo. Grava até 50 vagas, sem classificar, em `private/vagas/AAAA-MM-DD-busca.md`, separadas em candidatura simplificada e externa, com numeração contínua e a lista do que foi descartado e por quê. As URLs de busca só levam cargo, local e regime, nunca dados pessoais.
-2. **`/triagem <link ou texto da vaga>`**: compara a vaga com o perfil e salva nota de aderência, motivos e lacunas em `private/vagas/`. Se o link não abrir, cole o texto da vaga.
-3. **`/curriculo <link ou texto da vaga> [--en|--pt]`**: gera o currículo em PDF em `private/curriculos/<data>-<empresa>-<cargo>/`. O idioma é detectado pela vaga; `--en` ou `--pt` força. Cada currículo passa por um avaliador separado (nota 1 a 10), é revisado até a nota 8,5 (no máximo 3 revisões) e entrega a versão de melhor nota. Também grava `coverage_review.md` (lacunas), `rating_report.md` (histórico de notas) e `anti_invencao.md`. Se a cota da assinatura apertar: `JOBHUNT_MAX_REVISOES=1`.
-4. **Envio manual**: você revisa o currículo e envia a candidatura pelo site da empresa. A checagem anti-invenção reduz o risco, mas não o zera: leia o PDF inteiro antes de usar.
-5. **`/enviei <empresa> | <vaga> [| link]`**: registra a candidatura que você já enviou em `private/tracker.csv`, apontando o currículo gerado quando houver, sem duplicar a vaga.
+## Features
 
-## Interface local (opcional)
+- `/busca` searches LinkedIn through your browser and the Rebase job catalogue, then saves up to 50 posts, unscored, with the reasons for each discard.
+- `/triagem` scores a post from 1 to 10 against your profile and lists the requirements you do not cover.
+- `/curriculo` writes a PDF résumé in English or Portuguese. A separate evaluator reviews it up to three times, and an anti-invention check flags claims that are not in your profile.
+- `/enviei` records an application you already sent in `private/tracker.csv`.
+- `make ui` opens a Streamlit page on `localhost` to read the jobs, the résumés and the tracker.
 
-`make ui` abre a interface Streamlit, só em `localhost`. Cada tela chama os mesmos comandos e scripts; tudo o que ela faz também funciona pelos comandos.
+## Getting started
 
-- **Vagas**: as vagas buscadas e triadas.
-- **Currículos**: lista os currículos gerados, mostra PDF, nota, `coverage_review.md` e `rating_report.md`, e tem botão de gerar (chama o `/curriculo`).
-- **Tracker**: tabela editável do `private/tracker.csv`, que continua sendo a fonte de verdade e abre no Excel.
+Prerequisites:
 
-## Golpes e segurança
+- Linux or WSL2, with `python3` (tested with 3.12) and `make`.
+- The Claude Code CLI (`claude`), signed in with a Claude subscription. Cost: your subscription.
+- LaTeX for the PDF. On Debian or Ubuntu, `make doctor` prints the exact `apt` command.
+- Chromium for `/busca`. The default path is `/snap/bin/chromium`; set `JOBHUNT_CHROMIUM` to change it.
+- A free Rebase account token, if you want the Rebase catalogue. Cost: none.
 
-Resumo de `docs/08-golpes-e-seguranca.md` do upstream (em `vendor/meu-emprego-novo/meu-emprego-novo-pipeline/docs/`):
+```sh
+git clone https://github.com/paulo-valleriote/job-hunt.git
+cd job-hunt
+JOBHUNT_SOURCE_DIR=/path/to/your/data make setup   # optional: copies your files once
+make doctor                                          # checks the environment
+cp busca.example.yaml busca.yaml                     # then replace each EXEMPLO value
+make check-config
+```
 
-- **Nunca baixe nem execute código** de uma "entrevista técnica". Faça testes só em plataformas conhecidas, no navegador.
-- **Nunca preencha número de documento** (CPF, RG, passaporte) em formulário de candidatura. Só na contratação, por canal oficial.
-- **Pedido de pagamento**, taxa, curso ou "kit" antes de contratar é golpe.
-- **Desconfie** de e-mail de domínio gratuito ou diferente do site da empresa, recrutador sem histórico, vaga que não está no site oficial, urgência e proposta boa demais.
-- **Conversa que migra para app de mensagens** com pedido de dados ou ações: confirme a identidade por canal oficial.
-- Não peça ao assistente para executar código recebido de terceiros.
+`make setup` clones the upstream project into `vendor/`, creates a virtual environment, installs `requirements.txt` and creates `private/`. It never overwrites a file that already exists. Without `JOBHUNT_SOURCE_DIR`, it only creates the folders.
 
-Dentro do projeto: nada de `private/` em commits, logs compartilhados ou consultas externas.
+Fill in these files before running `/busca` or `/triagem`. Both refuse to run while they hold placeholders:
 
-## Testes
+- `busca.yaml`, your search criteria.
+- `private/perfil/vagas_excluidas.md`, companies and recruiters to avoid.
+- `private/perfil/profile_truth.md`, the only source of facts about you.
 
-`make test`, `make test-doctor`, `make test-config`, `make test-busca`, `make test-triagem`, `make test-curriculo`, `make test-avaliador`, `make test-anti-invencao`, `make test-enviei`, `make test-ui`.
+## Usage
+
+Run these inside Claude Code, from the project folder:
+
+```text
+/busca
+/triagem https://www.linkedin.com/jobs/view/<id>/
+/curriculo <job link or pasted text> --en
+/enviei Acme | Backend Engineer | https://example.com/job
+```
+
+You review each résumé, then send the application on the company's site yourself. Start the local page with:
+
+```sh
+make ui
+```
+
+Open `http://localhost:8501`. The page calls the same commands as the terminal flow.
+
+## Architecture
+
+| Concern | How | Why |
+|---|---|---|
+| Engine | Claude Code runs the slash commands; the UI calls `claude -p` | Uses your subscription, so no API key is stored |
+| Data | Plain files in `private/`, ignored by git | Your data stays out of the repository |
+| Job sources | Chromium with a dedicated profile, on `127.0.0.1:9222`, read by the `chrome-devtools` MCP; Rebase API over HTTPS | LinkedIn has no public API for this use |
+| Upstream | `meu-emprego-novo` is cloned into `vendor/` and never modified | Reuses its prompts and templates; see [License](#license) |
+| Human step | The assistant never submits an application | You stay responsible for what you send |
+
+The full design record is in [`.scratch/job-hunt/spec.md`](.scratch/job-hunt/spec.md). The Portuguese user guide is in [`docs/guia.md`](docs/guia.md).
+
+**Data flow.** Files stay on your machine. When a command runs, Claude reads your profile and the job text it works on, and that content is sent to the Claude model.
+
+## Limitations
+
+- Job search depends on your LinkedIn login and on the page layout that `scripts/linkedin_vaga.js` reads. If LinkedIn changes its page, `/busca` can miss or misread posts.
+- Applications are sent by hand. The project never submits a form or a message.
+- There is no backup. `private/` is the only copy of what the project generates. Copy it yourself.
+- It needs Claude Code with a Claude subscription, and each command uses that subscription's usage.
+- The anti-invention check lowers the risk of an invented claim but does not remove it. Read each PDF before you use it.
+- Status: personal project. There is no CI, and the tests use fake data and fake APIs.
+
+## Development
+
+```sh
+make test                 # setup script tests
+make test-doctor          # environment check tests
+make test-config          # configuration validation
+make test-busca           # search rules
+make test-triagem         # triage
+make test-curriculo       # résumé generation
+make test-avaliador       # evaluator loop
+make test-anti-invencao   # anti-invention check
+make test-enviei          # tracker
+make test-ui test-ui-curriculos   # Streamlit logic, without a browser
+```
+
+All these targets passed on a clean clone. They use temporary folders, fake data and fake APIs.
+
+## Links
+
+- Upstream: [R238Company/meu-emprego-novo](https://github.com/R238Company/meu-emprego-novo), MIT licensed, cloned into `vendor/` by `make setup`.
+- Portuguese guide: [`docs/guia.md`](docs/guia.md).
+
+## License
+
+[MIT](LICENSE). The upstream project `meu-emprego-novo` is also MIT licensed, copyright Rushi Chaudhari and R238. It is not copied into this repository.
+
+---
+
+Built by Paulo Valleriote · [GitHub](https://github.com/paulo-valleriote) · [LinkedIn](https://www.linkedin.com/in/paulovalleriote)
