@@ -19,7 +19,14 @@ Camada de termos proibidos (determinística): os termos da seção `## Termos pr
 não podem aparecer em nenhum texto do resume.json. Comparação normalizada (acento, caixa) e por palavra
 inteira ("Go" não casa com "Google"). Seção ausente ou vazia gera aviso, sem bloquear.
 
-Limite: não valida identidade/contato (nome, e-mail, telefone, links) nem verbos/escopo.
+Base de fatos: o perfil sem as seções de SECOES_FORA_DOS_FATOS (o que falta, é proibido ou é regra de
+forma) e sem comentários HTML. Seção nova que não seja de fatos precisa entrar nessa lista. As camadas de
+omissões e de termos proibidos continuam lendo o perfil inteiro.
+
+Contato: telefone (comparado só pelos dígitos) e links de `basics` (sem protocolo, `www` e barra final) têm
+de constar na seção `## Contato` do perfil; a URL de projeto, em qualquer ponto da base de fatos.
+
+Limite: não valida nome nem e-mail, nem verbos/escopo (isso é do avaliador do /curriculo).
 
 Currículo em inglês × perfil em português: a comparação é literal, então há (1) normalização de números
 (2,800 = 2.800; 4.5% = 4,5%; 100k = 100 mil; 25+ = mais de 25), (2) um glossário EN -> PT em que o termo
@@ -67,7 +74,14 @@ GLOSSARIO = {
     "technology degree": ("tecnologo",),
     "technology degree (in progress)": ("tecnologo", "em andamento"),
     "technologist degree (in progress)": ("tecnologo", "em andamento"),
+    "integrations": ("integracoes",), "solutions": ("solucoes",),
+    "data structures": ("estruturas de dados",), "algorithms": ("algoritmos",),
+    "unit testing": ("testes", "unitarios"), "integration testing": ("testes", "de integracao"),
+    "system integration": ("integracao de sistemas",), "in progress": ("em andamento",),
 }
+# Títulos (normalizados, sem o qualificador entre parênteses) de seções do perfil que não são fatos.
+SECOES_FORA_DOS_FATOS = ("lacunas conhecidas", "nao incluir", "termos proibidos", "certificacoes expiradas",
+                         "preferencias de curriculo", "regras de comunicacao")
 STATUS_CERT = {"valid": "valida", "expired": "expirada", "in progress": "em andamento"}
 
 
@@ -129,6 +143,7 @@ def _fatos(r):
         yield "languages.language", l.get("language", ""), "atomico"
     for p in r.get("projects") or []:
         yield "projects.name", p.get("name", ""), "atomico"
+        yield "projects.description", p.get("description", ""), "livre"
         for h in p.get("highlights") or []:
             yield "projects.highlight", h, "livre"
 
@@ -137,6 +152,15 @@ def _traduz_ok(valor, perfil):
     """True se o termo (EN) tem tradução no glossário e todos os trechos em PT constam no perfil."""
     g = GLOSSARIO.get(_norm(valor))
     return bool(g) and all(x in perfil for x in g)
+
+
+def _sem_expressoes_traduzidas(texto, perfil):
+    """Tira do texto livre as expressões de várias palavras do glossário que têm respaldo ("Unit Testing"),
+    que senão seriam conferidas palavra por palavra."""
+    for en in sorted((k for k in GLOSSARIO if " " in k), key=len, reverse=True):
+        if _traduz_ok(en, perfil):
+            texto = re.sub(rf"(?<!\w){re.escape(en)}(?!\w)", "x", texto, flags=re.I)
+    return texto
 
 
 def _termo_ok(termo, palavras, perfil):
@@ -162,11 +186,85 @@ def _cert_motivo(valor, perfil, linhas):
     return f"situação '({m.group(2)})' não confere com a linha da certificação no perfil"
 
 
-def checar(resume, perfil_texto):
-    perfil = _norm(perfil_texto)
-    palavras = _tokens(perfil_texto)
-    linhas = [_norm(l) for l in str(perfil_texto).splitlines() if l.strip()]
+def _titulo(linha):
+    """(nível, título normalizado sem qualificador entre parênteses) de um cabeçalho markdown; None se não é."""
+    m = re.match(r"^(#{1,6})\s+(.*?)\s*$", linha)
+    if not m:
+        return None
+    return len(m[1]), _norm(re.sub(r"\s*\([^()]*\)\s*$", "", m[2]))
+
+
+def base_de_fatos(perfil_texto):
+    """Perfil sem comentários e sem as seções que não são de fatos (cada uma vai até o próximo título
+    do mesmo nível ou acima)."""
+    linhas, fora = [], 0
+    for linha in _sem_comentarios(perfil_texto).splitlines():
+        t = _titulo(linha)
+        if t and (not fora or t[0] <= fora):
+            fora = t[0] if t[1] in SECOES_FORA_DOS_FATOS else 0
+        if not fora:
+            linhas.append(linha)
+    return "\n".join(linhas)
+
+
+LINK_RE = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/[^\s()\[\]<>,;|\"'`]*)?", re.I)
+TELEFONE_RE = re.compile(r"\+?\(?\d[\d ().-]{6,}\d")
+
+
+def _link(url):
+    url = re.sub(r"^https?://", "", str(url).strip(), flags=re.I)
+    return re.sub(r"^www\.", "", url, flags=re.I).rstrip("./").lower()
+
+
+def _links(texto):
+    return {_link(x) for x in LINK_RE.findall(re.sub(r"\S+@\S+", " ", texto))}
+
+
+def _digitos(s):
+    return re.sub(r"\D", "", str(s))
+
+
+def _contato(perfil_texto):
+    secao, dentro = [], 0
+    for linha in _sem_comentarios(perfil_texto).splitlines():
+        t = _titulo(linha)
+        if t and (not dentro or t[0] <= dentro):
+            dentro = t[0] if t[1] == "contato" else 0
+        elif dentro:
+            secao.append(linha)
+    return "\n".join(secao)
+
+
+def _checar_contato(resume, perfil_texto, fatos):
+    contato = _contato(perfil_texto)
+    b = resume.get("basics") or {}
     achados = []
+
+    def reprova(campo, valor, motivo):
+        achados.append({"campo": campo, "fato": str(valor), "motivo": motivo})
+
+    fone = b.get("phone")
+    if fone and _digitos(fone) not in {_digitos(x) for x in TELEFONE_RE.findall(contato)}:
+        reprova("basics.phone", fone, "telefone não consta no contato do perfil")
+    links = _links(contato)
+    urls = [("basics.url", b.get("url"))]
+    urls += [("basics.profiles.url", p.get("url")) for p in b.get("profiles") or []]
+    for campo, url in urls:
+        if url and _link(url) not in links:
+            reprova(campo, url, "link não consta no contato do perfil")
+    links = _links(fatos)
+    for p in resume.get("projects") or []:
+        if p.get("url") and _link(p["url"]) not in links:
+            reprova("projects.url", p["url"], "link não consta no perfil")
+    return achados
+
+
+def checar(resume, perfil_texto):
+    fatos = base_de_fatos(perfil_texto)
+    perfil = _norm(fatos)
+    palavras = _tokens(fatos)
+    linhas = [_norm(l) for l in fatos.splitlines() if l.strip()]
+    achados = _checar_contato(resume, perfil_texto, fatos)
     for campo, valor, modo in _fatos(resume):
         if not str(valor).strip():
             continue
@@ -182,7 +280,7 @@ def checar(resume, perfil_texto):
                 if ano not in palavras and ano not in perfil:
                     achados.append({"campo": campo, "fato": str(valor), "motivo": f"ano {ano} não consta no perfil"})
         else:
-            for token, partes in _salientes(valor):
+            for token, partes in _salientes(_sem_expressoes_traduzidas(str(valor), perfil)):
                 if _norm(token).rstrip(".,;:") in palavras:
                     continue
                 for t in partes:
