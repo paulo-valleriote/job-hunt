@@ -657,6 +657,40 @@ class Resumo(unittest.TestCase):
             self.assertIn("- outra:morto: HTTP 404", r.stdout)
             self.assertIn("- linkedin: 1", r.stdout)
 
+class RequisitosEmLista(unittest.TestCase):
+    """A leitura do LinkedIn devolve `requisitos` como lista de textos."""
+
+    def gravar(self, requisitos):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            (p / "busca.yaml").write_text(BUSCA_OK); (p / "exc.md").write_text(EXC_OK)
+            (p / "res.json").write_text(json.dumps([vaga(requisitos=requisitos)]))
+            r = subprocess.run([sys.executable, str(ROOT / "scripts/busca.py"), "gravar",
+                                "--busca", str(p / "busca.yaml"), "--excluidas", str(p / "exc.md"),
+                                "--resultados", str(p / "res.json"), "--saida-dir", str(p / "out"),
+                                "--data", "2026-11-08", "--desde", "2026-11-01"],
+                               capture_output=True, text=True)
+            arq = p / "out" / "2026-11-08-busca.md"
+            return r, arq.read_text() if arq.exists() else None
+
+    def test_lista_vira_uma_linha(self):
+        r, texto = self.gravar(["Go em produção", "PostgreSQL\n  avançado"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("- Trecho: Go em produção; PostgreSQL avançado\n", texto)
+
+    def test_lista_vazia_nao_deixa_separador(self):
+        r, texto = self.gravar([])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("- Trecho: \n", texto)
+
+    def test_outros_tipos_sao_recusados_sem_gravar(self):
+        for ruim in (3, {"a": "b"}, ["ok", 5]):
+            r, texto = self.gravar(ruim)
+            self.assertEqual(r.returncode, 1, ruim)
+            self.assertIn("requisitos", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIsNone(texto)
+
 
 if __name__ == "__main__":
     unittest.main()
