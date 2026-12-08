@@ -40,7 +40,8 @@ def triar(entrada, vagas_dir=VAGAS, runner=_claude):
     if not entrada:
         raise ValueError("Cole um link ou o texto da vaga.")
     antes = _estado(vagas_dir)
-    code, saida = runner(["claude", "-p", f"/triagem {entrada}"])
+    # sem interação não há como perguntar as lacunas: a entrevista fica para o /curriculo
+    code, saida = runner(["claude", "-p", f"/triagem {entrada} --sem-perguntas"])
     novos = [n for n, m in _estado(vagas_dir).items() if antes.get(n) != m]
     if code != 0 or not novos:
         raise TriagemFalhou(saida or "A triagem não gerou arquivo.")
