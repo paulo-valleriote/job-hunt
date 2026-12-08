@@ -71,7 +71,8 @@ def chave_link(link):
     m = re.search(r"linkedin\.com/jobs/(?:view/(?:[^/?#]*-)?|[^#]*[?&]currentJobId=)(\d{6,})", link, re.I)
     if m:
         return f"linkedin:{m[1]}"
-    u = urlsplit(link.strip())
+    link = link.strip()
+    u = urlsplit(link if "://" in link else f"https://{link}")
     consulta = urlencode(sorted((k, v) for k, v in parse_qsl(u.query)
                                 if not k.lower().startswith(RASTREIO)))
     chave = re.sub(r"^www\.", "", u.netloc.lower()) + u.path.rstrip("/")

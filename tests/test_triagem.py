@@ -207,6 +207,10 @@ class TextoDaVaga(unittest.TestCase):
         self.assertIn("Go e filas", self.texto(r))
         self.assertIsNone(self.resolver("https://boards.example.test/jobs?gh_jid=23")["texto_salvo"])
 
+    def test_link_gravado_sem_protocolo_e_o_mesmo(self):
+        self.salvar("Beta SA", "Dev Go", "WWW.Boards.example.test/jobs?gh_jid=22")
+        self.assertIn("Go e filas", self.texto(self.resolver("2")))
+
     def test_sem_link_a_chave_e_empresa_e_cargo(self):
         (self.d / "2026-11-09-busca.md").write_text("## 1. Dev Go\n- Empresa: Beta SA\n- Link: \n")
         self.salvar("Beta SA", "Dev Go")
