@@ -55,6 +55,15 @@
 ## Adendos (detalhes lembrados depois)
 - AAAA-MM-DD: ...
 
+## Preferências de currículo
+<!-- Regras de forma que o /curriculo aplica. Nada daqui é fato sobre a carreira. -->
+- Currículo em 1 página.
+- Competências agrupadas por categoria.
+- Telefone com o código do país.
+- Portfólio e GitHub no cabeçalho.
+- Não usar o cargo-alvo como se fosse o cargo atual.
+- Resumo com escala e interesse, sem afirmar experiência não comprovada.
+
 ## Termos proibidos
 <!-- Um termo por linha. Nunca pode aparecer em nenhum texto do currículo (anti_invencao.py reprova).
      Comparação sem acento e sem diferença de caixa, por palavra inteira ("Go" não casa com "Google").
