@@ -15,20 +15,7 @@ class TriagemFalhou(RuntimeError):
 
 
 def ultima_busca(vagas_dir=VAGAS):
-    arqs = sorted(Path(vagas_dir).glob("*-busca.md"))
-    if not arqs:
-        return None
-    arq = arqs[-1]
-    texto = arq.read_text(encoding="utf-8")
-    vagas = []
-    for bloco in re.split(r"^##\s+\d+\.\s*", texto, flags=re.M)[1:]:
-        titulo, _, resto = bloco.partition("\n")
-        v = {"titulo": titulo.strip()}
-        for chave in ("empresa", "link", "data", "trecho"):
-            m = re.search(rf"^- {chave}:[ \t]*(.*)$", resto, re.M | re.I)
-            v[chave] = m.group(1).strip() if m else ""
-        vagas.append(v)
-    return {"arquivo": arq, "data": arq.name[:10], "vagas": vagas}
+    return _triagem.ultima_busca(vagas_dir)
 
 
 def ler_triagem(texto):

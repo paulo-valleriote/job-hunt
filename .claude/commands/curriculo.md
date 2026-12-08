@@ -1,13 +1,13 @@
 ---
 description: Currículo sob medida (PDF) para uma vaga, com relatório de cobertura
-argument-hint: <link ou texto da vaga> [--en|--pt]
+argument-hint: <número da última busca, link ou texto da vaga> [--en|--pt]
 ---
 Currículo para a vaga: $ARGUMENTS
 
 Siga os Guardrails do `CLAUDE.md`. Passos, nesta ordem:
 
 1. **Gate.** Rode `python3 scripts/triagem.py check` e `make doctor`. Se algo falhar, mostre as mensagens e PARE.
-2. **Entrada.** `python3 scripts/triagem.py entrada "<argumentos sem --en/--pt>"`. `vazio`: peça a vaga e pare. `link`: tente WebFetch; se falhar, peça o texto colado e PARE (sem WebSearch). `texto`: use como está.
+2. **Entrada.** `python3 scripts/triagem.py entrada "<argumentos sem --en/--pt>"` (JSON: `tipo`, `link`, `empresa`, `cargo`, `texto_salvo`). Erro (número sem busca ou fora da lista): mostre e PARE. `vazio`: peça a vaga e pare. `texto_salvo` preenchido: use o texto desse arquivo, sem pedir nada. Sem texto salvo e com `link`: tente WebFetch; se falhar, peça o texto colado e PARE (sem WebSearch). `texto`: use como está.
 3. **Idioma.** Só existem currículos em `pt` e `en`. `--en`/`--pt` forçam. Senão, `python3 scripts/curriculo.py idioma "<texto da vaga>"` (heurística de stopwords; empate = EN). **Vaga em qualquer outro idioma (espanhol, francês, alemão etc.): sempre `en`.** O que vale é o idioma do anúncio original: se o texto em mãos for resumo ou tradução (ex.: WebFetch devolvendo resumo em pt de um anúncio em espanhol), a heurística não enxerga isso; use `--en` e diga o motivo. Se o texto for misto/curto e o resultado duvidoso, decida você e diga o motivo.
 4. **Contexto (leitura).** Leia `private/perfil/profile_truth.md` (única fonte de fatos) e `private/perfil/vagas_excluidas.md`. Vaga excluída: avise e pare.
 5. **Pasta.** `python3 scripts/curriculo.py pasta --empresa "<Empresa>" --cargo "<Cargo>"` (cria `private/curriculos/<data>-<empresa>-<cargo>/`).
