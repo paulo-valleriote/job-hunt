@@ -63,4 +63,4 @@ Dentro do projeto: nada de `private/` em commits, logs compartilhados ou consult
 
 ## Testes
 
-`make test`, `make test-doctor`, `make test-config`, `make test-busca`, `make test-triagem`, `make test-curriculo`, `make test-avaliador`, `make test-anti-invencao`, `make test-enviei`, `make test-ui`.
+`make test` roda todos os testes (Python e shell) e diz qual falhou; o pre-commit em `.githooks/`, ativado pelo `make setup`, roda o mesmo alvo e barra o commit se algo falhar. Para um só: `make test-setup`, `make test-doctor`, `make test-config`, `make test-busca`, `make test-triagem`, `make test-curriculo`, `make test-avaliador`, `make test-anti-invencao`, `make test-enviei`, `make test-ui`.

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Roda todos os testes antes do commit (ativado pelo `make setup`).
+# O git exporta GIT_DIR/GIT_INDEX_FILE para o hook; sem limpar, os testes que criam
+# repositórios temporários escreveriam neste.
+unset $(git rev-parse --local-env-vars)
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec make test
