@@ -321,6 +321,10 @@ def validar_vagas(vagas):
             if valor not in aceitos:
                 probs.append(f"vaga {i}: {campo} inválido ({v.get(campo)!r}); aceitos: "
                              + ", ".join(a or "(vazio)" for a in aceitos))
+        req = v.get("requisitos")
+        if not (req is None or isinstance(req, str)
+                or (isinstance(req, list) and all(isinstance(x, str) for x in req))):
+            probs.append(f"vaga {i}: requisitos inválido ({req!r}); use texto ou lista de textos")
     return probs
 
 
@@ -330,7 +334,10 @@ def _grupo(v):
 
 def _trecho(v):
     """Requisitos e trecho juntos (o salário não some quando há requisitos); sem separador sobrando."""
-    return " — ".join(p for p in (v.get("requisitos"), v.get("trecho")) if p)
+    req = v.get("requisitos")
+    if isinstance(req, list):  # a leitura do LinkedIn devolve lista: vira uma linha só
+        req = "; ".join(" ".join(x.split()) for x in req if x.strip())
+    return " — ".join(p for p in (req, v.get("trecho")) if p)
 
 
 def render(vagas, data, descartadas=(), desde=None, falhas=()):

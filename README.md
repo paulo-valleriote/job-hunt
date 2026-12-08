@@ -42,8 +42,8 @@ Automate job search, triage and tailored résumés while you keep sending applic
 ## Features
 
 - `/busca` searches LinkedIn through your browser and the Rebase job catalogue, then saves up to 50 posts, unscored, with the reasons for each discard.
-- `/triagem` scores a post from 1 to 10 against your profile and lists the requirements you do not cover.
-- `/curriculo` writes a PDF résumé in English or Portuguese. A separate evaluator reviews it up to three times, and an anti-invention check flags claims that are not in your profile.
+- `/triagem` scores a post from 1 to 10 against your profile and lists the requirements you do not cover. It asks you about each gap, records your answer in the profile and saves the job text for later.
+- `/curriculo` writes a PDF résumé in English or Portuguese. A separate evaluator reviews it up to three times and flags unsupported claims, and an anti-invention check blocks facts that are not in your profile. A version with an unsupported claim is never delivered.
 - `/enviei` records an application you already sent in `private/tracker.csv`.
 - `make ui` opens a Streamlit page on `localhost` to read the jobs, the résumés and the tracker.
 
@@ -80,8 +80,8 @@ Run these inside Claude Code, from the project folder:
 
 ```text
 /busca
-/triagem https://www.linkedin.com/jobs/view/<id>/
-/curriculo <job link or pasted text> --en
+/triagem https://www.linkedin.com/jobs/view/<id>/   # or the number from the last search
+/curriculo <number, job link or pasted text> --en
 /enviei Acme | Backend Engineer | https://example.com/job
 ```
 
@@ -119,7 +119,8 @@ The full design record is in [`.scratch/job-hunt/spec.md`](.scratch/job-hunt/spe
 ## Development
 
 ```sh
-make test                 # setup script tests
+make test                 # all tests, Python and shell
+make test-setup           # setup script tests
 make test-doctor          # environment check tests
 make test-config          # configuration validation
 make test-busca           # search rules
@@ -131,7 +132,7 @@ make test-enviei          # tracker
 make test-ui test-ui-curriculos   # Streamlit logic, without a browser
 ```
 
-All these targets passed on a clean clone. They use temporary folders, fake data and fake APIs.
+The tests use temporary folders, fake data and fake APIs. `make setup` enables the pre-commit hook in `.githooks/`, which runs `make test`.
 
 ## Links
 

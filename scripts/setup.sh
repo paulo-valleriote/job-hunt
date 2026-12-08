@@ -49,7 +49,15 @@ copy_once perfil/resume.pdf          perfil/resume.pdf
 copy_once perfil/vagas_excluidas.md  perfil/vagas_excluidas.md
 copy_once perfil/tracker.csv         tracker.csv
 
-# 5. Checagem de privacidade do upstream
+# 5. Pre-commit versionado (só quando o projeto é a raiz de um repositório git)
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
+  HOOKS="$(git config --get core.hooksPath || true)"
+  if [ "$HOOKS" = .githooks ]; then SKIPPED+=("pre-commit já ativado")
+  elif [ -n "$HOOKS" ]; then SKIPPED+=("pre-commit não ativado: core.hooksPath já aponta para $HOOKS")
+  else git config core.hooksPath .githooks && DONE+=("pre-commit ativado (.githooks)"); fi
+fi
+
+# 6. Checagem de privacidade do upstream
 echo "== checar_privacidade.sh =="
 CHK="$VENDOR/meu-emprego-novo-pipeline/scripts/checar_privacidade.sh"
 if [ -f "$CHK" ]; then bash "$CHK" || echo "(checar_privacidade.sh saiu com código $?)"

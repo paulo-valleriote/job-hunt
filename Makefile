@@ -1,4 +1,4 @@
-.PHONY: setup test doctor test-doctor check-config test-config \
+.PHONY: setup test test-setup doctor test-doctor check-config test-config \
 	test-busca test-linkedin-vaga test-triagem test-curriculo test-avaliador \
 	test-anti-invencao test-enviei ui test-ui test-ui-curriculos navegador
 
@@ -6,6 +6,9 @@ setup:
 	@bash scripts/setup.sh
 
 test:
+	@bash scripts/testar.sh
+
+test-setup:
 	@bash tests/test_setup.sh
 
 navegador:

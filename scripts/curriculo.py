@@ -6,6 +6,7 @@
   curriculo.py lint <pasta> --idioma en|pt               -> avisos de idioma e voz (exit 0 sempre)
   curriculo.py coverage <coverage_review.md>             -> valida o relatório
   curriculo.py pdf <pasta> [--idioma en|pt]              -> resume.json -> .tex -> PDF
+      avisa (sem falhar) quando o PDF passa de 1 página ou algo estoura a margem
 
 Heurística de idioma: conta stopwords EN vs PT no texto da vaga; empate cai em EN
 (foco do usuário). O modelo só decide se o texto for ambíguo/misto (ver /curriculo).
@@ -13,6 +14,7 @@ Heurística de idioma: conta stopwords EN vs PT no texto da vaga; empate cai em 
 import argparse, json, re, shutil, subprocess, sys
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -180,14 +182,81 @@ def _ajustar_formacao(tex, idioma):
     return tex[:ini.end()] + bloco + tex[fim:]
 
 
-def ajustar_latex(tex, idioma="pt"):
+def _sem_protocolo(url):
+    return re.sub(r"^https?://(www\.)?", "", str(url).strip(), flags=re.I).rstrip("/")
+
+
+def _url(url):
+    r"""\url{} aceita %, #, & e _; o que quebraria a compilação (chaves, barra invertida, espaço, acento)
+    vai codificado."""
+    return "\\url{%s}" % quote(_sem_protocolo(url), safe=":/?#[]@!$&'()*+,;=%-._~")
+
+
+def _ajustar_cabecalho(tex, dados):
+    """O template só imprime basics.url: acrescenta LinkedIn, GitHub etc. de basics.profiles."""
+    b = dados.get("basics") or {}
+    vistos = {_sem_protocolo(b.get("url", "")).lower()}
+    extras = []
+    for p in b.get("profiles") or []:
+        chave = _sem_protocolo(p.get("url") or "").lower()
+        if chave and chave not in vistos:
+            vistos.add(chave)
+            extras.append(_url(p["url"]))
+    secao = tex.find("\\section*{")
+    if not extras or secao < 0:
+        return tex
+    antes = tex[:secao].rstrip("\n")
+    juntar = "\n" if antes.endswith("[2pt]") else " $\\cdot$ "  # sem nenhum contato, começa a linha
+    return antes + juntar + " $\\cdot$ ".join(extras) + "\n\n" + tex[secao:]
+
+
+def _ajustar_projetos(tex, dados):
+    """O template cola num parágrafo só os projetos sem destaques e não imprime a URL."""
+    projetos = dados.get("projects") or []
+    span = _span_secao(tex, ("Projetos", "Projects"))
+    if not projetos or not span:
+        return tex
+    blocos = re.split(r"(?m)^(?=\\textbf\{)", tex[span[0]:span[1]])
+    saida = []
+    for i, bloco in enumerate(blocos[1:]):
+        cabeca, lista, itens = bloco.partition("\\begin{itemize}")
+        cabeca = re.sub(r"(?<=\}):\s*$", "", cabeca.rstrip()) + "\\par\n"
+        if i < len(projetos) and projetos[i].get("url"):
+            cabeca += _url(projetos[i]["url"]) + "\\par\n"
+        saida.append(cabeca + lista + itens.rstrip() + ("\n" if lista else ""))
+    return tex[:span[0]] + blocos[0] + "\\vspace{4pt}\n".join(saida) + "\n" + tex[span[1]:]
+
+
+def avisos_pdf(pasta):
+    """Problemas de layout lidos do log da compilação (avisos: não bloqueiam)."""
+    log = Path(pasta) / "curriculo.log"
+    if not log.is_file():
+        return []
+    texto = log.read_text(encoding="utf-8", errors="replace")
+    avisos = []
+    # o pdflatex quebra linhas longas do log em qualquer ponto
+    m = re.search(r"Output written on .*?\((\d+) pages?,", texto.replace("\n", ""))
+    if m and int(m[1]) > 1:
+        avisos.append(f"o PDF tem {m[1]} páginas (o alvo é 1)")
+    avisos += [f"algo estoura a margem: {linha}" for linha in texto.splitlines() if linha.startswith("Overfull ")]
+    return avisos
+
+
+def ajustar_latex(tex, idioma="pt", dados=None):
     """Ajustes sobre o .tex gerado pelo upstream (vendor/ não é versionado, então o ajuste é feito aqui):
     espaçamento (itens mais juntos, experiências mais separadas), rótulos por idioma e Formação sem 'em' solto."""
     if idioma == "en":
         tex = _traduzir_rotulos(tex)
     tex = _ajustar_formacao(tex, idioma)
     tex = _ajustar_certificacoes(tex, idioma)
+    if dados:
+        tex = _ajustar_cabecalho(_ajustar_projetos(tex, dados), dados)
     tex = tex.replace("itemsep=1pt,topsep=2pt}", "itemsep=0pt,parsep=0pt,topsep=1pt}")
+    # sem hifenização: palavra partida no fim da linha atrapalha a leitura por ATS
+    # sem quebras dentro da URL: ela desce inteira para a próxima linha (o ATS lê o endereço completo)
+    pacotes = "\\usepackage{url}\\urlstyle{same}\\def\\UrlBreaks{}\\def\\UrlBigBreaks{}\n" if "\\url{" in tex else ""
+    tex = tex.replace("\\begin{document}",
+                      pacotes + "\\hyphenpenalty=10000\\exhyphenpenalty=10000\\emergencystretch=3em\n\\begin{document}", 1)
     # cabeçalho da experiência terminado em \\ antes da lista deixa uma linha vazia: troca por \par
     cab = re.compile(r"^(\\textbf\{.*\\hfill .*)\\\\\n(?=\\begin\{itemize\})", re.M)
     n = 0
@@ -212,9 +281,9 @@ def _idioma_do_resume(j):
         return "pt"
 
 
-def gerar_pdf(pasta, vendor=VENDOR, idioma=None):
+def gerar_pdf(pasta, vendor=None, idioma=None):
     pasta = Path(pasta).resolve()  # os subprocessos rodam com cwd=pasta: caminho relativo quebraria
-    scripts = Path(vendor) / UP_SCRIPTS
+    scripts = Path(vendor or VENDOR) / UP_SCRIPTS
     j = pasta / "resume.json"
     if not j.is_file():
         return ["resume.json não encontrado na pasta"]
@@ -230,7 +299,8 @@ def gerar_pdf(pasta, vendor=VENDOR, idioma=None):
     if rc or not tex.is_file():
         return ["json_para_latex.py falhou: " + out]
     idioma = idioma or _idioma_do_resume(j)
-    tex.write_text(ajustar_latex(tex.read_text(encoding="utf-8"), idioma), encoding="utf-8")
+    dados = json.loads(j.read_text(encoding="utf-8"))
+    tex.write_text(ajustar_latex(tex.read_text(encoding="utf-8"), idioma, dados), encoding="utf-8")
     rc, out = _run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
                     "-output-directory", str(pasta), str(tex)], pasta)
     if rc or not (pasta / "curriculo.pdf").is_file():
@@ -268,6 +338,9 @@ def main(argv=None):
                  else gerar_pdf(a.pasta, idioma=a.idioma))
         for e in erros:
             print("ERRO:", e, file=sys.stderr)
+        if a.cmd == "pdf" and not erros:
+            for x in avisos_pdf(a.pasta):
+                print("AVISO:", x)
         return 1 if erros else 0
     return 0
 

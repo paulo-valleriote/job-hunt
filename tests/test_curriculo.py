@@ -1,8 +1,9 @@
 """Testes do /curriculo básico (scripts/curriculo.py).
 Seams: detectar_idioma(), pasta_saida(), validar_coverage(), gerar_pdf() (upstream e pdflatex
 falsos, injetados via vendor= e PATH) e a CLI. Só dados fictícios em diretório temporário."""
-import os, stat, subprocess, sys, tempfile, unittest
+import contextlib, io, os, stat, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -25,9 +26,11 @@ def fake_vendor(d, valida_rc=0):
     return Path(d) / "vendor/meu-emprego-novo"
 
 
-def fake_pdflatex(d, rc=0):
+def fake_pdflatex(d, rc=0, log=""):
     b = Path(d) / "bin"; b.mkdir()
+    (b / "log.txt").write_text(log)
     exe(b / "pdflatex", 'for a; do last=$a; done\n'
+        f'cp "{b}/log.txt" "$(dirname "$last")/curriculo.log"\n'
         f'[ {rc} -eq 0 ] && : > "$(dirname "$last")/curriculo.pdf" ; exit {rc}\n')
     return b
 
@@ -220,6 +223,92 @@ class Gerar(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "resume.json").write_text("{}")
             self.assertIn("make setup", " ".join(c.gerar_pdf(d, vendor=Path(d) / "nada")))
+
+
+class AvisosDeLayout(unittest.TestCase):
+    # o pdflatex quebra as linhas do log em 79 colunas, inclusive no meio da palavra
+    UMA = "Output written on /tmp/um/caminho/bem/comprido/curriculo.pdf (1 page, 9 bytes).\n"
+    DUAS = "Output written on /tmp/um/caminho/bem/comprido/curriculo.pdf (2 pa\nges, 9 bytes).\n"
+    ESTOURO = "Overfull \\hbox (12.5pt too wide) in paragraph at lines 20--21\n"
+
+    def rodar(self, log):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"; out.mkdir()
+            (out / "resume.json").write_text("{}")
+            vendor, b = fake_vendor(d), fake_pdflatex(d, log=log)
+            saida = io.StringIO()
+            old = os.environ["PATH"]; os.environ["PATH"] = f"{b}:{old}"
+            try:
+                with mock.patch.object(c, "VENDOR", vendor), contextlib.redirect_stdout(saida):
+                    rc = c.main(["pdf", str(out)])
+            finally:
+                os.environ["PATH"] = old
+            return rc, saida.getvalue(), (out / "curriculo.pdf").is_file()
+
+    def test_uma_pagina_sem_estouro_sem_aviso(self):
+        self.assertEqual(self.rodar(self.UMA), (0, "", True))
+
+    def test_mais_de_uma_pagina_avisa_sem_bloquear(self):
+        rc, saida, pdf = self.rodar(self.DUAS)
+        self.assertEqual((rc, pdf), (0, True))
+        self.assertIn("AVISO: o PDF tem 2 páginas", saida)
+
+    def test_overfull_avisa_sem_bloquear(self):
+        rc, saida, pdf = self.rodar(self.ESTOURO + self.UMA)
+        self.assertEqual((rc, pdf), (0, True))
+        self.assertIn("AVISO:", saida)
+        self.assertIn("margem", saida)
+        self.assertIn("lines 20--21", saida)
+
+
+# saída no formato do json_para_latex.py do upstream
+TEX_UPSTREAM = ("\\documentclass{article}\n\\begin{document}\n{\\LARGE\\bfseries Fulana}\\\\[2pt]\n"
+                "{\\large Dev}\\\\[2pt]\nf@example.com $\\cdot$ https://fulana.example.dev\n"
+                "\n\\section*{Resumo}\n\nx\n\n\\section*{Projetos}\n\n"
+                "\\textbf{Um}: primeiro\n\\textbf{Dois}: \n\\textbf{Três}: terceiro\n\\begin{itemize}\n"
+                "  \\item feito\n\\end{itemize}\n\n\\section*{Competências}\n\\end{document}\n")
+DADOS = {
+    "basics": {"url": "https://fulana.example.dev",
+               "profiles": [{"network": "LinkedIn", "url": "https://www.linkedin.com/in/fulana_x/"},
+                            {"network": "Site", "url": "http://fulana.example.dev/"},
+                            {"network": "GitHub", "url": "github.com/fulana"}]},
+    "projects": [{"name": "Um", "url": "https://github.com/fulana/um_projeto#a%20b&c={1}"},
+                 {"name": "Dois"}, {"name": "Três", "url": "https://tres.example.dev"}],
+}
+
+
+class CabecalhoEProjetos(unittest.TestCase):
+    def setUp(self):
+        self.out = c.ajustar_latex(TEX_UPSTREAM, "pt", DADOS)
+        self.cabecalho = self.out.split("\\section*{Resumo}")[0]
+
+    def test_linkedin_e_github_no_cabecalho_sem_duplicar_o_portfolio(self):
+        self.assertIn("\\url{linkedin.com/in/fulana_x}", self.cabecalho)
+        self.assertIn("\\url{github.com/fulana}", self.cabecalho)
+        self.assertEqual(self.cabecalho.count("fulana.example.dev"), 1)
+
+    def test_cada_projeto_num_bloco_mesmo_sem_destaques(self):
+        projetos = self.out.split("\\section*{Projetos}")[1].split("\\section*{")[0]
+        self.assertIn("primeiro\\par", projetos)
+        self.assertIn("\\textbf{Dois}\\par", projetos)  # sem descrição não sobra ':'
+        self.assertEqual(projetos.count("\\vspace{4pt}"), 2)
+
+    def test_url_de_cada_projeto_antes_dos_destaques(self):
+        self.assertIn("\\url{github.com/fulana/um_projeto#a%20b&c=%7B1%7D}", self.out)
+        self.assertLess(self.out.index("\\url{tres.example.dev}"), self.out.index("\\item feito"))
+        self.assertLess(self.out.index("\\usepackage{url}"), self.out.index("\\begin{document}"))
+        self.assertIn("\\def\\UrlBreaks{}\\def\\UrlBigBreaks{}", self.out)  # URL não parte no meio
+
+    def test_sem_linkedin_nem_projetos_nada_muda_no_cabecalho(self):
+        out = c.ajustar_latex(TEX_UPSTREAM, "pt", {"basics": {}})
+        self.assertNotIn("\\url", out)
+
+
+class SemHifenizacao(unittest.TestCase):
+    def test_penalidades_antes_do_documento(self):
+        out = c.ajustar_latex(TEX_UPSTREAM, "pt")
+        for cmd in ("\\hyphenpenalty=10000", "\\exhyphenpenalty=10000"):
+            self.assertLess(out.index(cmd), out.index("\\begin{document}"))
 
 
 def resume_fake(summary, highlights):

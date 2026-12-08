@@ -3,6 +3,11 @@
 > Fonte única de fatos sobre a minha carreira. Nada daqui sai sem eu aprovar.
 > Marque números com [medido], [estimado] ou [sem número].
 
+<!-- A checagem anti-invenção não trata como fato as seções "Lacunas conhecidas", "Não Incluir",
+     "Termos proibidos", "Certificações expiradas", "Preferências de currículo" e "Regras de comunicação".
+     Seção nova que não seja de fatos precisa entrar nessa lista (SECOES_FORA_DOS_FATOS em
+     scripts/anti_invencao.py). Telefone e links do currículo têm de constar em "Contato". -->
+
 ## Identidade profissional
 - Nome profissional:
 - Senioridade e áreas:
@@ -14,6 +19,7 @@
 - Cidade e UF:
 - LinkedIn:
 - Site ou portfólio:
+- GitHub:
 
 ## Experiência (mais recente primeiro)
 
@@ -48,6 +54,15 @@
 
 ## Adendos (detalhes lembrados depois)
 - AAAA-MM-DD: ...
+
+## Preferências de currículo
+<!-- Regras de forma que o /curriculo aplica. Nada daqui é fato sobre a carreira. -->
+- Currículo em 1 página.
+- Competências agrupadas por categoria.
+- Telefone com o código do país.
+- Portfólio e GitHub no cabeçalho.
+- Não usar o cargo-alvo como se fosse o cargo atual.
+- Resumo com escala e interesse, sem afirmar experiência não comprovada.
 
 ## Termos proibidos
 <!-- Um termo por linha. Nunca pode aparecer em nenhum texto do currículo (anti_invencao.py reprova).

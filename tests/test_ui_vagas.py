@@ -57,7 +57,7 @@ class Triagem(unittest.TestCase):
                 return 0, ""
             r = v.triar("https://x.test/1", d, runner=runner)
             self.assertEqual(chamadas[0][:2], ["claude", "-p"])
-            self.assertEqual(chamadas[0][2], "/triagem https://x.test/1")
+            self.assertEqual(chamadas[0][2], "/triagem https://x.test/1 --sem-perguntas")
             self.assertEqual(r["nota"], 7.5)
 
     def test_entrada_vazia_nao_chama_claude(self):

@@ -358,5 +358,125 @@ class Cli(unittest.TestCase):
             self.assertEqual(a.main(["checar", d, "--perfil", d]), 2)
 
 
+class SoSecoesDeFatos(unittest.TestCase):
+    """O que o perfil registra como ausente, proibido ou regra não é fato."""
+    SECOES = ("## Lacunas conhecidas", "## NÃO INCLUIR", "## Termos proibidos",
+              "## Certificações expiradas (não incluir em currículos)", "## Preferencias de Curriculo",
+              "## Regras de comunicação (como escrever)")
+
+    def resume(self):
+        def mut(r):
+            r["skills"][0]["keywords"].append("Kubernetes")
+            r["certificates"].append({"name": "CISSP", "issuer": "Amazon", "date": "2017"})
+        return com(mut)
+
+    def fatos(self, perfil):
+        return [(x["campo"], x["fato"]) for x in a.checar(self.resume(), perfil)]
+
+    def test_termo_so_em_secao_que_nao_e_de_fatos_reprova(self):
+        for titulo in self.SECOES:
+            perfil = PERFIL + f"{titulo}\n- Kubernetes\n### detalhe\n- CISSP em 2017\n"
+            self.assertEqual(self.fatos(perfil), [("skills.keyword", "Kubernetes"),
+                                                  ("certificates.name", "CISSP"),
+                                                  ("certificates.date", "2017")], titulo)
+
+    def test_secao_de_fatos_depois_da_excluida_volta_a_valer(self):
+        perfil = PERFIL + "## Lacunas conhecidas\n- nada\n## Adendos\n- Kubernetes e CISSP em 2017\n"
+        self.assertEqual(self.fatos(perfil), [])
+
+    def test_comentario_html_nao_e_fato(self):
+        self.assertEqual(len(self.fatos(PERFIL + "<!-- Kubernetes, CISSP, 2017 -->\n")), 3)
+
+
+GLOSSARIO_NOVO = {
+    "Integrations": "integrações", "Solutions": "soluções", "Data structures": "estruturas de dados",
+    "Algorithms": "algoritmos", "Unit testing": "testes unitários",
+    "Integration testing": "testes de integração", "System integration": "integração de sistemas",
+    "In Progress": "em andamento",
+}
+
+
+class GlossarioNovo(unittest.TestCase):
+    def test_passa_com_o_equivalente_no_perfil(self):
+        for en_, pt in GLOSSARIO_NOVO.items():
+            r = com(lambda r: r["skills"][0]["keywords"].append(en_))
+            self.assertEqual(a.checar(r, PERFIL + f"- Trabalhei com {pt}.\n"), [], en_)
+
+    def test_reprova_sem_o_equivalente(self):
+        for en_ in GLOSSARIO_NOVO:
+            r = com(lambda r: r["skills"][0]["keywords"].append(en_))
+            self.assertEqual([x["fato"] for x in a.checar(r, PERFIL)], [en_], en_)
+
+    def test_em_texto_livre(self):
+        r = com(lambda r: r["basics"].update(summary="Focused on Data Structures and Unit Testing."))
+        perfil = PERFIL + "- estruturas de dados e testes unitários\n"
+        self.assertEqual(a.checar(r, perfil), [])
+        self.assertTrue(a.checar(r, PERFIL))
+
+    def test_solutions_em_titulo_sem_excecao(self):
+        r = com(lambda r: r["basics"].update(label="Backend Solutions"))
+        base = PERFIL + "- Backend\n"
+        self.assertTrue(any("Solutions" in x["motivo"] for x in a.checar(r, base)))
+        self.assertEqual(a.checar(r, base + "- soluções de pagamento\n"), [])
+
+
+class DescricaoDeProjeto(unittest.TestCase):
+    def test_fato_inventado_na_descricao_reprova(self):
+        r = com(lambda r: r.update(projects=[{"name": "Redis", "description": "Cache distribuído com Kafka."}]))
+        self.assertTrue(any(x["campo"] == "projects.description" and "Kafka" in x["motivo"]
+                            for x in a.checar(r, PERFIL)))
+
+
+CONTATO = """## Contato (só o que pode aparecer no currículo)
+- E-mail profissional: fulano@example.com
+- Telefone: +55 (11) 90000-1234
+- LinkedIn: https://www.linkedin.com/in/fulano-ficticio/
+- Site ou portfólio: [fulano.example.dev](https://fulano.example.dev)
+- GitHub: github.com/fulano-ficticio
+"""
+
+
+class Contato(unittest.TestCase):
+    def checar(self, perfil=PERFIL + CONTATO, **basics):
+        return a.checar(com(lambda r: r["basics"].update(basics)), perfil)
+
+    def test_mesmos_valores_em_outro_formato_passam(self):
+        self.assertEqual(self.checar(phone="+5511900001234", url="http://fulano.example.dev/",
+                                     profiles=[{"network": "LinkedIn", "url": "linkedin.com/in/fulano-ficticio"},
+                                               {"network": "GitHub", "url": "https://GitHub.com/fulano-ficticio/"}]), [])
+
+    def test_telefone_errado_bloqueia(self):
+        for phone in ("+55 11 90000-4321", "11 90000-1234"):
+            self.assertEqual([x["campo"] for x in self.checar(phone=phone)], ["basics.phone"], phone)
+
+    def test_link_ausente_do_contato_bloqueia(self):
+        achados = self.checar(url="https://outro.example.dev",
+                              profiles=[{"url": "https://linkedin.com/in/fulano"}])
+        self.assertEqual([x["campo"] for x in achados], ["basics.url", "basics.profiles.url"])
+
+    def test_link_fora_do_contato_nao_vale(self):
+        perfil = PERFIL + "- vi o site https://outro.example.dev\n" + CONTATO
+        self.assertTrue(self.checar(perfil, url="https://outro.example.dev"))
+
+    def test_perfil_sem_contato_bloqueia(self):
+        self.assertTrue(self.checar(PERFIL, phone="+55 11 90000-1234"))
+
+    def test_url_de_projeto_precisa_constar_no_perfil(self):
+        r = com(lambda r: r.update(projects=[{"name": "Redis", "url": "https://github.com/fulano-ficticio/cache"}]))
+        self.assertEqual([x["campo"] for x in a.checar(r, PERFIL + CONTATO)], ["projects.url"])
+        perfil = PERFIL + "- projeto em github.com/fulano-ficticio/cache.\n" + CONTATO
+        self.assertEqual(a.checar(r, perfil), [])
+
+
+class SoCliBloqueia(unittest.TestCase):
+    def test_telefone_ausente_sai_com_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = com(lambda r: r["basics"].update(phone="+55 11 99999-0000"))
+            (Path(d) / "resume.json").write_text(json.dumps(r), encoding="utf-8")
+            perfil = Path(d) / "p.md"
+            perfil.write_text(PERFIL.replace("— 2021", "— 2021 — situação: [válida]"), encoding="utf-8")
+            self.assertEqual(a.main(["checar", d, "--perfil", str(perfil)]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

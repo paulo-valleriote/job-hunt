@@ -30,6 +30,8 @@ cp -r "$SRC" "$TMP/src.orig"
 PROJ="$TMP/proj"; mkdir -p "$PROJ"
 (cd "$ROOT" && git ls-files -co --exclude-standard | grep -v "^\.scratch" | rsync -a --files-from=- . "$PROJ/")
 
+git -C "$PROJ" init -q
+
 run() {
   (cd "$PROJ" && JOBHUNT_SOURCE_DIR="$SRC" JOBHUNT_UPSTREAM_URL="$UP" \
      JOBHUNT_SKIP_PIP=1 make setup 2>&1)
@@ -56,6 +58,9 @@ check "não sobrescreve dado existente" grep -q EDITADO "$PROJ/private/perfil/pr
 check "informa o que pulou" grep -qi "pulado" <<<"$OUT2"
 
 # Upstream não é modificado nem rastreado
+check "ativa o pre-commit versionado" test "$(git -C "$PROJ" config --get core.hooksPath)" = .githooks
+run >/dev/null
+check "ativar o pre-commit de novo não muda nada" test "$(git -C "$PROJ" config --get-all core.hooksPath)" = .githooks
 check "vendor e private ignorados pelo git" bash -c "cd $ROOT && git check-ignore -q vendor/x && git check-ignore -q private/x"
 
 [ $FAILS -eq 0 ] && echo "TODOS OK" || { echo "$FAILS falha(s)"; exit 1; }
